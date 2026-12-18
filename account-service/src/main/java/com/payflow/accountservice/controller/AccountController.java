@@ -30,4 +30,14 @@ public class AccountController {
     public List<AccountResponse> getByUserId(@PathVariable Long userId) {
         return service.getByUserId(userId);
     }
+
+    @PostMapping("/{id}/deposit")
+    public AccountResponse deposit(@PathVariable Long id, @Valid @RequestBody AmountRequest req) {
+        return service.deposit(id, req.amount());
+    }
+
+    @PostMapping("/{id}/withdraw")
+    public AccountResponse withdraw(@PathVariable Long id, @Valid @RequestBody AmountRequest req) {
+        return service.withdraw(id, req.amount());
+    }
 }

@@ -1,0 +1,6 @@
+spring:
+  application:
+    name: transfer-service
+  config:
+    import:  "configserver:http://localhost:8888"
+

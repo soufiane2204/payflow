@@ -38,6 +38,9 @@ public class Account {
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    @Version
+    private Long version;
+
     @PrePersist
     void onCreate() {
         createdAt = LocalDateTime.now();

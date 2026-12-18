@@ -6,6 +6,7 @@ import com.payflow.accountservice.entity.*;
 import com.payflow.accountservice.exception.*;
 import com.payflow.accountservice.repository.AccountRepository;
 import feign.FeignException;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
@@ -57,5 +58,30 @@ public class AccountService {
             number = String.format("PF%010d", ThreadLocalRandom.current().nextLong(10_000_000_000L));
         } while (repository.existsByAccountNumber(number));
         return number;
+    }
+
+    @Transactional
+    public AccountResponse deposit(Long id, BigDecimal amount) {
+        Account account = findActive(id);
+        account.setBalance(account.getBalance().add(amount));
+        return AccountResponse.from(account);
+    }
+
+    @Transactional
+    public AccountResponse withdraw(Long id, BigDecimal amount) {
+        Account account = findActive(id);
+        if (account.getBalance().compareTo(amount) < 0) {
+            throw new InsufficientBalanceException(account.getAccountNumber());
+        }
+        account.setBalance(account.getBalance().subtract(amount));
+        return AccountResponse.from(account);
+    }
+
+    private Account findActive(Long id) {
+        Account account = repository.findById(id).orElseThrow(() -> new AccountNotFoundException(id));
+        if (account.getStatus() != AccountStatus.ACTIVE) {
+            throw new AccountNotActiveException(account.getAccountNumber());
+        }
+        return account;
     }
 }
