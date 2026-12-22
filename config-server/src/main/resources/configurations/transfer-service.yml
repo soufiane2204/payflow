@@ -10,3 +10,45 @@ spring:
     hibernate:
       ddl-auto: validate
     show-sql: true
+  cloud:                          # Feign timeouts
+    openfeign:
+      client:
+        config:
+          default:
+            connectTimeout: 2000    # 2s to connect
+            readTimeout: 3000    # 3s max to get the answer
+
+resilience4j:                     #  circuit breaker
+  circuitbreaker:
+    instances:
+      accountService:
+        slidingWindowSize: 10           # looks at the last 10 calls
+        minimumNumberOfCalls: 5         # needs 5 calls before judging
+        failureRateThreshold: 50        # 50% failures -> OPEN
+        waitDurationInOpenState: 10s    # stays OPEN 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        registerHealthIndicator: true
+        ignoreExceptions:
+          - feign.FeignException$FeignClientException
+
+management:                       # to see the circuit state
+  endpoints:
+    web:
+      exposure:
+        include: health,circuitbreakers
+  endpoint:
+    health:
+      show-details: always
+  health:
+    circuitbreakers:
+      enabled: true
+
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+        max.block.ms: 3000

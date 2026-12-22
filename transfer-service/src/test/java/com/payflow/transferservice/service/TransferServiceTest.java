@@ -1,6 +1,6 @@
 package com.payflow.transferservice.service;
 
-import com.payflow.transferservice.client.AccountClient;
+import com.payflow.transferservice.client.AccountGateway;
 import com.payflow.transferservice.client.AmountDto;
 import com.payflow.transferservice.dto.TransferRequest;
 import com.payflow.transferservice.dto.TransferResponse;
@@ -8,7 +8,9 @@ import com.payflow.transferservice.entity.Transfer;
 import com.payflow.transferservice.entity.TransferStatus;
 import com.payflow.transferservice.exception.TransferNotFoundException;
 import com.payflow.transferservice.repository.TransferRepository;
+import com.payflow.transferservice.event.TransferEventProducer;
 import feign.FeignException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,7 +34,10 @@ class TransferServiceTest {
     private TransferRepository repository;
 
     @Mock
-    private AccountClient accountClient;
+    private AccountGateway accountGateway;
+
+    @Mock
+    private TransferEventProducer eventProducer;
 
     @InjectMocks
     private TransferService service;
@@ -65,8 +70,8 @@ class TransferServiceTest {
         TransferResponse response = service.transfer("key-1", request);
 
         assertThat(response.status()).isEqualTo(TransferStatus.COMPLETED);
-        verify(accountClient).withdraw(1L, amount);
-        verify(accountClient).deposit(2L, amount);
+        verify(accountGateway).withdraw(1L, amount);
+        verify(accountGateway).deposit(2L, amount);
     }
 
     @Test
@@ -77,8 +82,8 @@ class TransferServiceTest {
         TransferResponse response = service.transfer("key-1", request);
 
         assertThat(response.id()).isEqualTo(1L);
-        verify(accountClient, never()).withdraw(any(), any());
-        verify(accountClient, never()).deposit(any(), any());
+        verify(accountGateway, never()).withdraw(any(), any());
+        verify(accountGateway, never()).deposit(any(), any());
         verify(repository, never()).save(any());
     }
 
@@ -89,7 +94,7 @@ class TransferServiceTest {
         assertThatThrownBy(() -> service.transfer("key-2", sameAccount))
                 .isInstanceOf(IllegalArgumentException.class);
 
-        verify(accountClient, never()).withdraw(any(), any());
+        verify(accountGateway, never()).withdraw(any(), any());
     }
 
     @Test
@@ -97,28 +102,50 @@ class TransferServiceTest {
         when(repository.save(any(Transfer.class))).thenReturn(transfer);
         FeignException conflict = mock(FeignException.class);
         when(conflict.status()).thenReturn(409);
-        when(accountClient.withdraw(1L, amount)).thenThrow(conflict);
+        when(accountGateway.withdraw(1L, amount)).thenThrow(conflict);
 
         TransferResponse response = service.transfer("key-3", request);
 
         assertThat(response.status()).isEqualTo(TransferStatus.FAILED);
         assertThat(response.failureReason()).isEqualTo("Withdraw failed (HTTP 409)");
-        verify(accountClient, never()).deposit(any(), any());
+        verify(accountGateway, never()).deposit(any(), any());
+    }
+
+    @Test
+    void transfer_circuitOpen_failsFast_andNoDeposit() {
+        when(repository.save(any(Transfer.class))).thenReturn(transfer);
+        when(accountGateway.withdraw(1L, amount)).thenThrow(mock(CallNotPermittedException.class));
+
+        TransferResponse response = service.transfer("key-5", request);
+
+        assertThat(response.status()).isEqualTo(TransferStatus.FAILED);
+        assertThat(response.failureReason()).isEqualTo("Account service unavailable, try again later");
+        verify(accountGateway, never()).deposit(any(), any());
     }
 
     @Test
     void transfer_depositFails_moneyGivenBack() {
         when(repository.save(any(Transfer.class))).thenReturn(transfer);
-        FeignException notFound = mock(FeignException.class);
-        when(notFound.status()).thenReturn(404);
-        when(accountClient.deposit(2L, amount)).thenThrow(notFound);
+        when(accountGateway.deposit(2L, amount)).thenThrow(mock(FeignException.class));
 
         TransferResponse response = service.transfer("key-4", request);
 
         assertThat(response.status()).isEqualTo(TransferStatus.FAILED);
-        assertThat(response.failureReason()).isEqualTo("Deposit failed (HTTP 404), money returned");
-        verify(accountClient).withdraw(1L, amount);
-        verify(accountClient).deposit(1L, amount);
+        assertThat(response.failureReason()).isEqualTo("Deposit failed, money returned");
+        verify(accountGateway).withdraw(1L, amount);
+        verify(accountGateway).refund(1L, amount);
+    }
+
+    @Test
+    void transfer_depositAndRefundFail_manualCheckNeeded() {
+        when(repository.save(any(Transfer.class))).thenReturn(transfer);
+        when(accountGateway.deposit(2L, amount)).thenThrow(mock(FeignException.class));
+        when(accountGateway.refund(1L, amount)).thenThrow(mock(FeignException.class));
+
+        TransferResponse response = service.transfer("key-6", request);
+
+        assertThat(response.status()).isEqualTo(TransferStatus.FAILED);
+        assertThat(response.failureReason()).isEqualTo("Deposit failed AND refund failed: manual check needed");
     }
 
     @Test

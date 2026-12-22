@@ -11,5 +11,11 @@ services:
       - postgres-data:/var/lib/postgresql/data
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
 
+  kafka:
+    image: apache/kafka:4.1.0
+    container_name: payflow-kafka
+    ports:
+        - "9092:9092"
+
 volumes:
   postgres-data:
