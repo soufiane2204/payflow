@@ -1,17 +1,15 @@
 package com.payflow.accountservice.service;
 
-import com.payflow.accountservice.client.UserClient;
+import com.payflow.accountservice.client.UserGateway;
 import com.payflow.accountservice.dto.AccountRequest;
 import com.payflow.accountservice.dto.AccountResponse;
 import com.payflow.accountservice.entity.Account;
 import com.payflow.accountservice.entity.AccountStatus;
 import com.payflow.accountservice.entity.AccountType;
-import com.payflow.accountservice.exception.AccountNotActiveException;
-import com.payflow.accountservice.exception.AccountNotFoundException;
-import com.payflow.accountservice.exception.InsufficientBalanceException;
-import com.payflow.accountservice.exception.UserNotFoundException;
+import com.payflow.accountservice.exception.*;
 import com.payflow.accountservice.repository.AccountRepository;
 import feign.FeignException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,13 +30,13 @@ import static org.mockito.Mockito.*;
 class AccountServiceTest {
 
     @Mock
-    private AccountRepository repository;   // fake DB
+    private AccountRepository repository;
 
     @Mock
-    private UserClient userClient;          // fake user-service
+    private UserGateway userGateway;
 
     @InjectMocks
-    private AccountService service;         // the real class we test
+    private AccountService service;
 
     private Account account;
 
@@ -55,8 +53,6 @@ class AccountServiceTest {
                 .build();
     }
 
-    // ---------- create ----------
-
     @Test
     void create_userExists_savesAccount() {
         Account newAccount = Account.builder()
@@ -70,14 +66,13 @@ class AccountServiceTest {
 
         assertThat(response.id()).isEqualTo(2L);
         assertThat(response.balance()).isEqualByComparingTo("0");
-        verify(userClient).getUserById(1L);              // it asked user-service
+        verify(userGateway).checkUser(1L);
         verify(repository).save(any(Account.class));
     }
 
     @Test
     void create_userDoesNotExist_throws_andNeverSaves() {
-        FeignException.NotFound notFound = mock(FeignException.NotFound.class);
-        when(userClient.getUserById(99L)).thenThrow(notFound);   // user-service answers 404
+        doThrow(mock(FeignException.NotFound.class)).when(userGateway).checkUser(99L);
 
         assertThatThrownBy(() -> service.create(new AccountRequest(99L, AccountType.CURRENT)))
                 .isInstanceOf(UserNotFoundException.class);
@@ -85,7 +80,15 @@ class AccountServiceTest {
         verify(repository, never()).save(any());
     }
 
-    // ---------- getById / getByUserId ----------
+    @Test
+    void create_userServiceUnavailable_throws503_andNeverSaves() {
+        doThrow(mock(CallNotPermittedException.class)).when(userGateway).checkUser(1L);
+
+        assertThatThrownBy(() -> service.create(new AccountRequest(1L, AccountType.CURRENT)))
+                .isInstanceOf(UserServiceUnavailableException.class);
+
+        verify(repository, never()).save(any());
+    }
 
     @Test
     void getById_exists_returnsAccount() {
@@ -114,15 +117,13 @@ class AccountServiceTest {
         assertThat(result.get(0).userId()).isEqualTo(1L);
     }
 
-    // ---------- deposit ----------
-
     @Test
     void deposit_addsToBalance() {
         when(repository.findById(1L)).thenReturn(Optional.of(account));
 
         AccountResponse response = service.deposit(1L, new BigDecimal("100"));
 
-        assertThat(response.balance()).isEqualByComparingTo("300");   // 200 + 100
+        assertThat(response.balance()).isEqualByComparingTo("300");
     }
 
     @Test
@@ -134,15 +135,13 @@ class AccountServiceTest {
                 .isInstanceOf(AccountNotActiveException.class);
     }
 
-    // ---------- withdraw ----------
-
     @Test
     void withdraw_enoughMoney_subtractsFromBalance() {
         when(repository.findById(1L)).thenReturn(Optional.of(account));
 
         AccountResponse response = service.withdraw(1L, new BigDecimal("50"));
 
-        assertThat(response.balance()).isEqualByComparingTo("150");   // 200 - 50
+        assertThat(response.balance()).isEqualByComparingTo("150");
     }
 
     @Test
@@ -152,7 +151,7 @@ class AccountServiceTest {
         assertThatThrownBy(() -> service.withdraw(1L, new BigDecimal("500")))
                 .isInstanceOf(InsufficientBalanceException.class);
 
-        assertThat(account.getBalance()).isEqualByComparingTo("200");  // nothing taken
+        assertThat(account.getBalance()).isEqualByComparingTo("200");
     }
 
     @Test

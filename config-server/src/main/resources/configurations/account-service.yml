@@ -10,3 +10,44 @@ spring:
     hibernate:
       ddl-auto: validate
     show-sql: true
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connectTimeout: 2000          # 2s max to connect
+            readTimeout: 3000             # 3s max to get the answer
+
+resilience4j:
+  retry:
+    instances:
+      userService:
+        maxAttempts: 3                    # 1 call + 2 retries
+        waitDuration: 500ms               # wait between tries
+        retryExceptions:
+          - feign.RetryableException                  # timeout / connection refused
+          - feign.FeignException$FeignServerException # 5xx errors
+  circuitbreaker:
+    instances:
+      userService:
+        slidingWindowSize: 10             # looks at the last 10 calls
+        minimumNumberOfCalls: 5           # needs 5 calls before judging
+        failureRateThreshold: 50          # 50% failures -> OPEN
+        waitDurationInOpenState: 10s      # stays OPEN 10s
+        permittedNumberOfCallsInHalfOpenState: 3   # 3 test calls in HALF_OPEN
+        automaticTransitionFromOpenToHalfOpenEnabled: true  # OPEN -> HALF_OPEN by itself
+        registerHealthIndicator: true     # show it in /actuator/health
+        ignoreExceptions:
+          - feign.FeignException$FeignClientException # 4xx = normal answer, not a breakdown
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,circuitbreakers   # endpoints we can open
+  endpoint:
+    health:
+      show-details: always                # show all details in health
+  health:
+    circuitbreakers:
+      enabled: true                       # add circuit breakers to health
