@@ -10,15 +10,23 @@ spring:
     hibernate:
       ddl-auto: validate
     show-sql: true
-  cloud:                          # Feign timeouts
+  kafka:                            # Kafka producer
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+        max.block.ms: 3000
+  cloud:                            # Feign timeouts
     openfeign:
       client:
         config:
           default:
             connectTimeout: 2000    # 2s to connect
-            readTimeout: 3000    # 3s max to get the answer
+            readTimeout: 3000       # 3s max to get the answer
 
-resilience4j:                     #  circuit breaker
+resilience4j:                       # circuit breaker
   circuitbreaker:
     instances:
       accountService:
@@ -32,7 +40,7 @@ resilience4j:                     #  circuit breaker
         ignoreExceptions:
           - feign.FeignException$FeignClientException
 
-management:                       # to see the circuit state
+management:                         # to see the circuit state
   endpoints:
     web:
       exposure:
@@ -43,12 +51,3 @@ management:                       # to see the circuit state
   health:
     circuitbreakers:
       enabled: true
-
-  kafka:
-    bootstrap-servers: localhost:9092
-    producer:
-      key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
-      properties:
-        spring.json.add.type.headers: false
-        max.block.ms: 3000
