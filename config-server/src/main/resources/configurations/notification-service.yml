@@ -22,3 +22,18 @@ spring:
         spring.json.value.default.type: com.payflow.notificationservice.event.TransferEvent
         spring.json.trusted.packages: com.payflow.notificationservice.event
         spring.json.use.type.headers: false
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    listener:
+      simple:
+        default-requeue-rejected: false   # after the last failure, go to the dead letter queue
+        retry:
+          enabled: true
+          initial-interval: 2s
+          max-retries: 2                  # 1 try + 2 retries = 3 attempts
+  mail:
+    host: localhost                       # Mailpit
+    port: 1025

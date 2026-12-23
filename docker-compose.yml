@@ -17,5 +17,19 @@ services:
     ports:
         - "9092:9092"
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: payflow-rabbitmq
+    ports:
+      - "5672:5672" # for the java services
+      - "15672:15672"  # web page to see the queues
+
+  mailpit:
+    image: axllent/mailpit
+    container_name: payflow-mailpit
+    ports:
+      - "1025:1025"  # receives the emails
+      - "8025:8025"  # web page to read them
+
 volumes:
   postgres-data:

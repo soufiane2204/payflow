@@ -1,5 +1,7 @@
 package com.payflow.notificationservice.service;
 
+import com.payflow.notificationservice.email.EmailTask;
+import com.payflow.notificationservice.email.EmailTaskProducer;
 import com.payflow.notificationservice.entity.Notification;
 import com.payflow.notificationservice.event.TransferEvent;
 import com.payflow.notificationservice.repository.NotificationRepository;
@@ -17,6 +19,7 @@ import java.util.List;
 public class NotificationService {
 
     private final NotificationRepository repository;
+    private final EmailTaskProducer emailTaskProducer;
 
     @Transactional
     public void handle(TransferEvent event) {
@@ -27,10 +30,10 @@ public class NotificationService {
         }
 
         if ("COMPLETED".equals(event.status())) {
-            save(event, event.fromAccountId(), "You sent " + event.amount() + " MAD");
-            save(event, event.toAccountId(), "You received " + event.amount() + " MAD");
+            notify(event, event.fromAccountId(), "You sent " + event.amount() + " MAD");
+            notify(event, event.toAccountId(), "You received " + event.amount() + " MAD");
         } else {
-            save(event, event.fromAccountId(), "Your transfer of " + event.amount() + " MAD failed");
+            notify(event, event.fromAccountId(), "Your transfer of " + event.amount() + " MAD failed");
         }
         log.info("Notifications saved for transfer {}", event.transferId());
     }
@@ -40,12 +43,18 @@ public class NotificationService {
         return repository.findByAccountIdOrderByCreatedAtDesc(accountId);
     }
 
-    private void save(TransferEvent event, Long accountId, String message) {
+    private void notify(TransferEvent event, Long accountId, String message) {
         repository.save(Notification.builder()
                 .transferId(event.transferId())
                 .accountId(accountId)
                 .message(message)
                 .createdAt(LocalDateTime.now())
                 .build());
+
+        // fake address for now
+        emailTaskProducer.send(new EmailTask(
+                "account" + accountId + "@payflow.test",
+                "PayFlow: transfer " + event.reference(),
+                message));
     }
 }
