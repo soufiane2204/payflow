@@ -2,5 +2,5 @@ spring:
   application:
     name: transfer-service
   config:
-    import:  "configserver:http://localhost:8888"
+    import:  "configserver:${CONFIG_URL:http://localhost:8888}"
 

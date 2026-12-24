@@ -17,6 +17,11 @@ spring:
               predicates:
                 - Path=/api/accounts/**
 
+            - id: notification-service
+              uri: lb://NOTIFICATION-SERVICE
+              predicates:
+                - Path=/api/notifications/**
+
             - id: transfer-service
               uri: lb://TRANSFER-SERVICE
               predicates:

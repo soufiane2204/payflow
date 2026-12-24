@@ -15,13 +15,25 @@ services:
     image: apache/kafka:4.1.0
     container_name: payflow-kafka
     ports:
-        - "9092:9092"
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PC://:9092,DOCKER://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PC://localhost:9092,DOCKER://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PC:PLAINTEXT,DOCKER:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: DOCKER
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
 
   rabbitmq:
     image: rabbitmq:4-management
     container_name: payflow-rabbitmq
     ports:
-      - "5672:5672" # for the java services
+      - "5672:5672"    # for the java services
       - "15672:15672"  # web page to see the queues
 
   mailpit:
@@ -31,5 +43,84 @@ services:
       - "1025:1025"  # receives the emails
       - "8025:8025"  # web page to read them
 
+  keycloak:
+    image: keycloak/keycloak:26.8
+    profiles: ["security"] # starts only when you ask for it
+    container_name: payflow-keycloak
+    command: start-dev
+    mem_limit: 768m
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      - "8090:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+
+  config-server:
+    build: ./config-server
+    profiles: ["app"]
+
+  discovery-server:
+    build: ./discovery-server
+    profiles: ["app"]
+    restart: on-failure
+    ports:
+      - "8761:8761"
+    environment:
+      CONFIG_URL: http://config-server:8888
+      EUREKA_SERVER: discovery-server:8761
+
+  api-gateway:
+    build: ./api-gateway
+    profiles: ["app"]
+    restart: on-failure
+    ports:
+      - "8080:8080"
+    environment:
+      CONFIG_URL: http://config-server:8888
+      EUREKA_SERVER: discovery-server:8761
+
+  user-service:
+    build: ./user-service
+    profiles: ["app"]
+    restart: on-failure
+    environment:
+      CONFIG_URL: http://config-server:8888
+      EUREKA_SERVER: discovery-server:8761
+      DB_SERVER: postgres:5432
+
+  account-service:
+    build: ./account-service
+    profiles: ["app"]
+    restart: on-failure
+    environment:
+      CONFIG_URL: http://config-server:8888
+      EUREKA_SERVER: discovery-server:8761
+      DB_SERVER: postgres:5432
+
+  transfer-service:
+    build: ./transfer-service
+    profiles: ["app"]
+    restart: on-failure
+    environment:
+      CONFIG_URL: http://config-server:8888
+      EUREKA_SERVER: discovery-server:8761
+      DB_SERVER: postgres:5432
+      KAFKA_SERVER: kafka:19092
+
+  notification-service:
+    build: ./notification-service
+    profiles: ["app"]
+    restart: on-failure
+    environment:
+      CONFIG_URL: http://config-server:8888
+      EUREKA_SERVER: discovery-server:8761
+      DB_SERVER: postgres:5432
+      KAFKA_SERVER: kafka:19092
+      RABBIT_HOST: rabbitmq
+      MAIL_HOST: mailpit
+
 volumes:
   postgres-data:
+  keycloak-data:
