@@ -1,0 +1,36 @@
+name: CI
+
+on: push                      # run on each git push
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false        # if one service fails, continue the others
+      matrix:                 # do the same steps for each service
+        service:
+          - config-server
+          - discovery-server
+          - api-gateway
+          - user-service
+          - account-service
+          - transfer-service
+          - notification-service
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Install Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+
+      - name: Build and run the tests
+        run: mvn -B clean package
+        working-directory: ${{ matrix.service }}
+
+      - name: Build the Docker image
+        run: docker build -t payflow/${{ matrix.service }} ./${{ matrix.service }}
